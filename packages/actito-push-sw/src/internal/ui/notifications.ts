@@ -127,11 +127,11 @@ async function displayPass(code: string) {
   if (!config) throw new InvalidWorkerConfigurationError();
 
   if (isAppleDevice() && isSafariBrowser()) {
-    await self.clients.openWindow(`${config.cloudHost}/pass/pkpass/${pass.serial}`);
+    await self.clients.openWindow(`${config.cloudHost}/api/pass/pkpass/${pass.serial}`);
     return;
   }
 
-  await self.clients.openWindow(`${config.cloudHost}/pass/web/${pass.serial}?showWebVersion=1`);
+  await self.clients.openWindow(`${config.cloudHost}/api/pass/web/${pass.serial}?showWebVersion=1`);
 }
 
 async function presentUrlResolverNotification(notification: ActitoNotification) {
