@@ -19,6 +19,7 @@ import {
   unlaunch as unlaunchSession,
 } from '~/internal/internal-api-session';
 import { isReady } from '~/internal/launch-state';
+import { withExclusiveLock } from '~/internal/locks';
 import { logger } from '~/internal/logger';
 import {
   asPublicDevice,
@@ -27,6 +28,8 @@ import {
   setStoredDevice,
 } from '~/internal/storage/local-storage';
 import { getApplicationVersion } from '~/internal/utils';
+
+const DEVICE_REGISTRATION_LOCK = 're.notifica.device.registration';
 
 export class DeviceComponent extends Component {
   private hasPendingDeviceRegistrationEvent = false;
@@ -40,7 +43,8 @@ export class DeviceComponent extends Component {
   }
 
   async launch(): Promise<void> {
-    await upgradeToLongLivedDeviceWhenNeeded();
+    // Upgrading a device that was removed from Actito creates a new one.
+    await withExclusiveLock(DEVICE_REGISTRATION_LOCK, () => upgradeToLongLivedDeviceWhenNeeded());
 
     const application = getStoredApplication();
     const device = getStoredDevice();
@@ -63,11 +67,15 @@ export class DeviceComponent extends Component {
         if (e instanceof ActitoNetworkRequestError && e.response.status === 404) {
           logger.warning('The device was removed from Actito. Recovering...');
 
-          logger.debug('Resetting local storage.');
-          await this.resetLocalStorage();
+          await withExclusiveLock(DEVICE_REGISTRATION_LOCK, async () => {
+            // Another tab may have already replaced the removed device. Keep the new one.
+            if (getStoredDevice()?.id !== device.id) return;
+
+            logger.debug('Resetting local storage.');
+            await this.resetLocalStorage();
+          });
 
           if (!application?.websitePushConfig?.ignoreTemporaryDevices) {
-            logger.debug('Creating a new device.');
             await this.handleCreateDeviceWithSession();
           }
 
@@ -130,21 +138,32 @@ export class DeviceComponent extends Component {
   }
 
   private async handleCreateDeviceWithSession(data?: CreateDeviceCommandData) {
-    await createDevice(data);
+    await withExclusiveLock(DEVICE_REGISTRATION_LOCK, async () => {
+      // Another tab may have created the device while we waited for the lock.
+      if (getStoredDevice()) {
+        logger.debug('A device was registered in the meantime. Skipping the device creation.');
 
-    if (isReady()) {
-      const device = getStoredDevice();
-      if (device) notifyDeviceRegistered(asPublicDevice(device));
-    } else {
-      this.hasPendingDeviceRegistrationEvent = true;
-    }
+        await launchSession();
+        return;
+      }
 
-    // Having a stored device, we can safely launch the session module.
-    await launchSession();
+      logger.debug('Creating a new device.');
+      await createDevice(data);
 
-    // We will log the Installation & Registration events here since this will execute only one time at the start.
-    await logApplicationInstall();
-    await logApplicationRegistration();
+      if (isReady()) {
+        const device = getStoredDevice();
+        if (device) notifyDeviceRegistered(asPublicDevice(device));
+      } else {
+        this.hasPendingDeviceRegistrationEvent = true;
+      }
+
+      // Having a stored device, we can safely launch the session module.
+      await launchSession();
+
+      // We will log the Installation & Registration events here since this will execute only one time at the start.
+      await logApplicationInstall();
+      await logApplicationRegistration();
+    });
   }
 
   private async handleDeleteDeviceWithSession() {

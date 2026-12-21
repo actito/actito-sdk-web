@@ -18,6 +18,7 @@ import {
   getBrowserLanguage,
   getBrowserRegion,
   getTimeZoneOffset,
+  sleep,
 } from './utils';
 import { SDK_VERSION } from './version';
 import { ActitoDeviceUnavailableError } from '~/errors/actito-device-unavailable-error';
@@ -134,6 +135,9 @@ export async function upgradeToLongLivedDeviceWhenNeeded() {
     dnd: currentDevice.dnd,
     userData: currentDevice.userData,
   });
+
+  // Other tabs take a few milliseconds to see the saved device. Wait before releasing the lock.
+  await sleep(100);
 }
 
 export async function registerTestDevice(nonce: string) {

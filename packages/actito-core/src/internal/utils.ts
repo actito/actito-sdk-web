@@ -77,3 +77,9 @@ export function loadStylesheet(url: string) {
 export function ensureHostHttpPrefix(host: string) {
   return host.startsWith('http://') || host.startsWith('https://') ? host : `https://${host}`;
 }
+
+export function sleep(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
+}
