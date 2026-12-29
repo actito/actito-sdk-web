@@ -5,6 +5,7 @@
 - Add `trackerId` property to `ActitoNotification` and include it in notification event logs.
 - Add `trackerId` property to `ActitoInAppMessage` and include it in in-app message event logs.
 - Fix a bug where a notification was presented with an attachment when its URI was null or empty.
+- Prevent multiple tabs from creating more than one device or push subscription at the same time.
 
 ## 5.0.1
 
