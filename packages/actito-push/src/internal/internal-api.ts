@@ -6,11 +6,13 @@ import {
   getCurrentDevice,
   getOptions,
   isConfigured,
+  isUnlaunching,
   type ActitoApplication,
   type ActitoInternalOptions,
   ActitoApplicationUnavailableError,
   ActitoDeviceUnavailableError,
   ActitoNotConfiguredError,
+  ActitoNotReadyError,
   type ActitoApplicationWebsitePushConfigLaunchConfigAutoOnboardingOptions,
   type ActitoApplicationWebsitePushConfigLaunchConfigFloatingButtonOptions,
   type CreateDeviceCommandData,
@@ -283,6 +285,10 @@ async function createDeviceSubscription({
   });
 }
 
+function isCurrentDevice(deviceId: string): boolean {
+  return !isUnlaunching() && getCurrentDevice()?.id === deviceId;
+}
+
 async function updateDeviceSubscription({
   transport,
   token,
@@ -292,6 +298,11 @@ async function updateDeviceSubscription({
   token?: string;
   keys?: object;
 }) {
+  if (isUnlaunching()) {
+    logger.warning('Cannot update the push subscription while Actito is un-launching.');
+    throw new ActitoNotReadyError();
+  }
+
   const application = getApplication();
   if (!application) throw new ActitoApplicationUnavailableError();
 
@@ -339,6 +350,13 @@ async function updateDeviceSubscription({
     },
   });
 
+  if (!isCurrentDevice(device.id)) {
+    logger.debug(
+      'Discarding the push subscription update: the device was removed or replaced meanwhile.',
+    );
+    return;
+  }
+
   storeTransport(transport);
 
   const subscription: ActitoPushSubscription | undefined = token ? { token, keys } : undefined;
@@ -353,6 +371,11 @@ async function updateDeviceSubscription({
 
 async function updateDeviceNotificationSettings() {
   if (!isConfigured()) throw new ActitoNotConfiguredError();
+
+  if (isUnlaunching()) {
+    logger.warning('Cannot update the notification settings while Actito is un-launching.');
+    throw new ActitoNotReadyError();
+  }
 
   const device = getCurrentDevice();
   if (!device) throw new ActitoDeviceUnavailableError();
@@ -372,6 +395,13 @@ async function updateDeviceNotificationSettings() {
         webPushCapable: hasWebPushCapabilities(),
       },
     });
+
+    if (!isCurrentDevice(device.id)) {
+      logger.debug(
+        'Discarding the notification settings update: the device was removed or replaced meanwhile.',
+      );
+      return;
+    }
 
     storeAllowedUI(allowedUI);
     notifyNotificationSettingsChanged(allowedUI);
