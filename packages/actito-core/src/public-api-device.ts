@@ -15,8 +15,9 @@ import {
   checkPrerequisites,
   getDeviceLanguage,
   getDeviceRegion,
+  updateStoredDevice,
 } from './internal/internal-api-device';
-import { asPublicDevice, getStoredDevice, setStoredDevice } from './internal/storage/local-storage';
+import { asPublicDevice, getStoredDevice } from './internal/storage/local-storage';
 import type { ActitoDevice } from './models/actito-device';
 import type { ActitoDoNotDisturb } from './models/actito-do-not-disturb';
 import type { ActitoUserData } from './models/actito-user-data';
@@ -66,11 +67,11 @@ export async function updateUser({ userId, userName }: UpdateUserOptions): Promi
   });
 
   // Update current device properties.
-  setStoredDevice({
-    ...device,
+  updateStoredDevice(device.id, (current) => ({
+    ...current,
     userId: userId ?? undefined,
     userName: userName ?? undefined,
-  });
+  }));
 }
 
 export interface UpdateUserOptions {
@@ -287,10 +288,10 @@ export async function fetchDoNotDisturb(): Promise<ActitoDoNotDisturb | undefine
   });
 
   // Update current device properties.
-  setStoredDevice({
-    ...device,
+  updateStoredDevice(device.id, (current) => ({
+    ...current,
     dnd: dnd ?? undefined,
-  });
+  }));
 
   return dnd ?? undefined;
 }
@@ -319,10 +320,10 @@ export async function updateDoNotDisturb(dnd: ActitoDoNotDisturb): Promise<void>
   });
 
   // Update current device properties.
-  setStoredDevice({
-    ...device,
+  updateStoredDevice(device.id, (current) => ({
+    ...current,
     dnd,
-  });
+  }));
 }
 
 /**
@@ -346,10 +347,10 @@ export async function clearDoNotDisturb(): Promise<void> {
   });
 
   // Update current device properties.
-  setStoredDevice({
-    ...device,
+  updateStoredDevice(device.id, (current) => ({
+    ...current,
     dnd: undefined,
-  });
+  }));
 }
 
 /**
@@ -372,10 +373,10 @@ export async function fetchUserData(): Promise<ActitoUserData> {
   });
 
   // Update current device properties.
-  setStoredDevice({
-    ...device,
+  updateStoredDevice(device.id, (current) => ({
+    ...current,
     userData: userData ?? {},
-  });
+  }));
 
   return userData ?? {};
 }
@@ -403,10 +404,10 @@ export async function updateUserData(userData: Record<string, string | null>): P
   });
 
   // Update current device properties.
-  setStoredDevice({
-    ...device,
+  updateStoredDevice(device.id, (current) => ({
+    ...current,
     userData: Object.fromEntries(
       Object.entries(userData).filter(([, value]) => value != null),
     ) as Record<string, string>,
-  });
+  }));
 }
