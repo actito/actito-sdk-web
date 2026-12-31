@@ -6,6 +6,9 @@
 - Add `trackerId` property to `ActitoInAppMessage` and include it in in-app message event logs.
 - Fix a bug where a notification was presented with an attachment when its URI was null or empty.
 - Prevent multiple tabs from creating more than one device or push subscription at the same time.
+- Fix device updates racing with `unlaunch()`.
+- Fix a bug where the other open tabs kept sending the location after disabling location updates.
+- Fix a bug where a device update could overwrite the changes made in another tab.
 
 ## 5.0.1
 
