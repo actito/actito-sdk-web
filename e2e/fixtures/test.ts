@@ -75,7 +75,11 @@ export const test = base.extend<Fixtures>({
 
       const { authorization } = creation.headers();
       const response = await api.delete(`${creation.url()}/${id}`, { headers: { authorization } });
-      if (!response.ok()) throw new Error(`Could not delete device '${id}': ${response.status()}`);
+
+      // The SDK may have already deleted it, by un-launching.
+      if (!response.ok() && response.status() !== 404) {
+        throw new Error(`Could not delete device '${id}': ${response.status()}`);
+      }
 
       deletedDevices.add(id);
     });
