@@ -6,10 +6,13 @@ import {
   getCurrentDevice,
   getOptions,
   isConfigured,
+  isUnlaunching,
   type ActitoApplication,
+  type ActitoInternalOptions,
   ActitoApplicationUnavailableError,
   ActitoDeviceUnavailableError,
   ActitoNotConfiguredError,
+  ActitoNotReadyError,
   type ActitoApplicationWebsitePushConfigLaunchConfigAutoOnboardingOptions,
   type ActitoApplicationWebsitePushConfigLaunchConfigFloatingButtonOptions,
   type CreateDeviceCommandData,
@@ -36,11 +39,14 @@ import {
 import { showFloatingButton } from './ui/floating-button';
 import { showOnboarding } from './ui/onboarding';
 import { sleep } from './utils';
+import { withExclusiveLock } from './utils/locks';
 import { transaction } from './utils/transaction';
 import { logger } from '~/logger';
 import type { ActitoPushSubscription } from '~/models/actito-push-subscription';
 import type { ActitoTransport } from '~/models/actito-transport';
 import { getPushPermissionStatus } from '~/utils/push';
+
+const PUSH_REGISTRATION_LOCK = 're.notifica.push.registration';
 
 let ongoingPushRegistration = false;
 
@@ -86,68 +92,78 @@ export async function enableRemoteNotifications(): Promise<void> {
   try {
     ongoingPushRegistration = true;
 
-    const device = getCurrentDevice();
-
-    if (hasWebPushSupport()) {
-      if (Notification.permission !== 'granted') {
-        const permission = await Notification.requestPermission();
-        if (permission !== 'granted') {
-          throw new Error('The user denied the WebPush permission.');
-        }
+    if (hasWebPushSupport() && Notification.permission !== 'granted') {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        throw new Error('The user denied the WebPush permission.');
       }
+    }
 
-      let token = await enableWebPushNotifications(application, options);
+    await withExclusiveLock(PUSH_REGISTRATION_LOCK, () =>
+      enableRemoteNotificationsLocked(application, options),
+    );
+  } finally {
+    ongoingPushRegistration = false;
+  }
+}
 
-      if (!device && application.websitePushConfig.ignoreTemporaryDevices) {
-        await createDeviceSubscription({
-          transport: 'WebPush',
-          token: token.endpoint,
-          keys: token.keys,
-        });
+async function enableRemoteNotificationsLocked(
+  application: ActitoApplication,
+  options: ActitoInternalOptions,
+) {
+  // Read the device only once holding the lock, since another tab may have just registered it.
+  const device = getCurrentDevice();
 
-        // The first service worker registration won't register with a deviceId when ignoreTemporaryDevices
-        // is enabled, since there is no device at that point. We must re-register the service worker with
-        // the updated configuration to pass along the latest device identifier.
-        logger.debug('Updating service worker with the latest device identifier.');
-        token = await enableWebPushNotifications(application, options);
-      }
+  if (hasWebPushSupport()) {
+    let token = await enableWebPushNotifications(application, options);
 
-      await updateDeviceSubscription({
+    if (!device && application.websitePushConfig?.ignoreTemporaryDevices) {
+      await createDeviceSubscription({
         transport: 'WebPush',
         token: token.endpoint,
         keys: token.keys,
       });
 
-      try {
-        await postMessageToServiceWorker({
-          action: 're.notifica.ready',
-        });
-      } catch (e) {
-        logger.warning('Failed to send a message to the service worker.', e);
-      }
-    } else if (hasSafariPushSupport()) {
-      if (!application.websitePushConfig.icon) {
-        throw new Error(
-          'Missing application icon. Please check your Website Push configurations in our dashboard before proceeding.',
-        );
-      }
-
-      const token = await enableSafariPushNotifications();
-
-      if (!device && application.websitePushConfig.ignoreTemporaryDevices) {
-        await createDeviceSubscription({
-          transport: 'WebsitePush',
-          token,
-        });
-      } else {
-        await updateDeviceSubscription({
-          transport: 'WebsitePush',
-          token,
-        });
-      }
+      // The first service worker registration won't register with a deviceId when ignoreTemporaryDevices
+      // is enabled, since there is no device at that point. We must re-register the service worker with
+      // the updated configuration to pass along the latest device identifier.
+      logger.debug('Updating service worker with the latest device identifier.');
+      token = await enableWebPushNotifications(application, options);
     }
-  } finally {
-    ongoingPushRegistration = false;
+
+    await updateDeviceSubscription({
+      transport: 'WebPush',
+      token: token.endpoint,
+      keys: token.keys,
+    });
+
+    try {
+      await postMessageToServiceWorker({
+        action: 're.notifica.ready',
+      });
+    } catch (e) {
+      logger.warning('Failed to send a message to the service worker.', e);
+    }
+  } else if (hasSafariPushSupport()) {
+    if (!application.websitePushConfig?.icon) {
+      throw new Error(
+        'Missing application icon. Please check your Website Push configurations in our dashboard before proceeding.',
+      );
+    }
+
+    const token = await enableSafariPushNotifications();
+
+    if (!device && application.websitePushConfig?.ignoreTemporaryDevices) {
+      await createDeviceSubscription({
+        transport: 'WebsitePush',
+        token,
+      });
+    } else {
+      await updateDeviceSubscription({
+        transport: 'WebsitePush',
+        token,
+      });
+    }
   }
 }
 
@@ -269,6 +285,10 @@ async function createDeviceSubscription({
   });
 }
 
+function isCurrentDevice(deviceId: string): boolean {
+  return !isUnlaunching() && getCurrentDevice()?.id === deviceId;
+}
+
 async function updateDeviceSubscription({
   transport,
   token,
@@ -278,6 +298,11 @@ async function updateDeviceSubscription({
   token?: string;
   keys?: object;
 }) {
+  if (isUnlaunching()) {
+    logger.warning('Cannot update the push subscription while Actito is un-launching.');
+    throw new ActitoNotReadyError();
+  }
+
   const application = getApplication();
   if (!application) throw new ActitoApplicationUnavailableError();
 
@@ -325,6 +350,13 @@ async function updateDeviceSubscription({
     },
   });
 
+  if (!isCurrentDevice(device.id)) {
+    logger.debug(
+      'Discarding the push subscription update: the device was removed or replaced meanwhile.',
+    );
+    return;
+  }
+
   storeTransport(transport);
 
   const subscription: ActitoPushSubscription | undefined = token ? { token, keys } : undefined;
@@ -339,6 +371,11 @@ async function updateDeviceSubscription({
 
 async function updateDeviceNotificationSettings() {
   if (!isConfigured()) throw new ActitoNotConfiguredError();
+
+  if (isUnlaunching()) {
+    logger.warning('Cannot update the notification settings while Actito is un-launching.');
+    throw new ActitoNotReadyError();
+  }
 
   const device = getCurrentDevice();
   if (!device) throw new ActitoDeviceUnavailableError();
@@ -358,6 +395,13 @@ async function updateDeviceNotificationSettings() {
         webPushCapable: hasWebPushCapabilities(),
       },
     });
+
+    if (!isCurrentDevice(device.id)) {
+      logger.debug(
+        'Discarding the notification settings update: the device was removed or replaced meanwhile.',
+      );
+      return;
+    }
 
     storeAllowedUI(allowedUI);
     notifyNotificationSettingsChanged(allowedUI);

@@ -3,6 +3,7 @@ export enum LaunchState {
   CONFIGURED,
   LAUNCHING,
   LAUNCHED,
+  UNLAUNCHING,
 }
 
 let launchState: LaunchState = LaunchState.NONE;
@@ -12,7 +13,11 @@ export function isConfigured(): boolean {
 }
 
 export function isReady(): boolean {
-  return launchState >= LaunchState.LAUNCHED;
+  return launchState === LaunchState.LAUNCHED;
+}
+
+export function isUnlaunching(): boolean {
+  return launchState === LaunchState.UNLAUNCHING;
 }
 
 export function getLaunchState(): LaunchState {

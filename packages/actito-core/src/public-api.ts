@@ -170,6 +170,11 @@ export function configure(options: ActitoOptions) {
  * and its modules have been successfully launched and are ready for use.
  */
 export async function launch(): Promise<void> {
+  if (getLaunchState() === LaunchState.UNLAUNCHING) {
+    logger.warning('Cannot launch while Actito is un-launching.');
+    throw new Error('Cannot launch while Actito is un-launching.');
+  }
+
   if (getLaunchState() === LaunchState.LAUNCHING) {
     logger.warning('Cannot launch again while Actito is launching.');
     throw new Error('Cannot launch again while Actito is launching.');
@@ -252,12 +257,19 @@ export async function launch(): Promise<void> {
  * successfully unlaunched and all data has been removed.
  */
 export async function unlaunch(): Promise<void> {
+  if (getLaunchState() === LaunchState.UNLAUNCHING) {
+    logger.warning('Cannot un-launch again while Actito is un-launching.');
+    throw new Error('Cannot un-launch again while Actito is un-launching.');
+  }
+
   if (!isReady()) {
     logger.warning('Cannot un-launch Actito before it has been launched.');
     throw new ActitoNotReadyError();
   }
 
   logger.info('Un-launching Actito.');
+
+  setLaunchState(LaunchState.UNLAUNCHING);
 
   try {
     for (const component of Array.from(components.values()).reverse()) {
@@ -283,12 +295,15 @@ export async function unlaunch(): Promise<void> {
 
     logger.info('Un-launched Actito.');
     setLaunchState(LaunchState.CONFIGURED);
-
-    notifyUnlaunched();
   } catch (e) {
     logger.error('Failed to un-launch Actito.', e);
+
+    // The device was not deleted, so go back to the launched state and let the app retry.
+    setLaunchState(LaunchState.LAUNCHED);
     throw e;
   }
+
+  notifyUnlaunched();
 }
 
 /**

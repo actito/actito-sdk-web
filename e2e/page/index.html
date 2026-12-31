@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Actito E2E</title>
+  <!-- server.js serves the local build of the SDK at /sdk/. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "https://cdn-mobile.actito.com/libs/web/v5/latest/": "/sdk/"
+      }
+    }
+  </script>
+</head>
+<body>
+<script type="module">
+  import * as core from 'https://cdn-mobile.actito.com/libs/web/v5/latest/actito-core.js';
+  import * as assets from 'https://cdn-mobile.actito.com/libs/web/v5/latest/actito-assets.js';
+  import * as geo from 'https://cdn-mobile.actito.com/libs/web/v5/latest/actito-geo.js';
+  import * as inAppMessaging from 'https://cdn-mobile.actito.com/libs/web/v5/latest/actito-in-app-messaging.js';
+  import * as inbox from 'https://cdn-mobile.actito.com/libs/web/v5/latest/actito-inbox.js';
+  import * as push from 'https://cdn-mobile.actito.com/libs/web/v5/latest/actito-push.js';
+  import * as pushUI from 'https://cdn-mobile.actito.com/libs/web/v5/latest/actito-push-ui.js';
+  import * as userInbox from 'https://cdn-mobile.actito.com/libs/web/v5/latest/actito-user-inbox.js';
+
+  window.e2e = { core, assets, geo, inAppMessaging, inbox, push, pushUI, userInbox };
+</script>
+</body>
+</html>

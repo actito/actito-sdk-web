@@ -1,5 +1,5 @@
 import { Component, getApplication, getCurrentDevice } from '@actito/web-core';
-import { clearLocation, startLocationUpdates } from './internal-api';
+import { clearLocation, startLocationUpdates, stopWatchingLocation } from './internal-api';
 import {
   getLocationServicesEnabled,
   setCurrentLocation,
@@ -43,6 +43,7 @@ export class GeoComponent extends Component {
 
   async unlaunch(): Promise<void> {
     setLocationServicesEnabled(undefined);
+    stopWatchingLocation();
 
     if (!getCurrentDevice()) return;
 

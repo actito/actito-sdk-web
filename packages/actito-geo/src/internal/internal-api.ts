@@ -4,9 +4,14 @@ import {
   getOptions,
   ActitoDeviceUnavailableError,
   getCloudApiEnvironment,
+  isUnlaunching,
 } from '@actito/web-core';
 import { notifyLocationUpdated, notifyLocationUpdateError } from './consumer-events';
-import { getCurrentLocation, setCurrentLocation } from './storage/local-storage';
+import {
+  getCurrentLocation,
+  getLocationServicesEnabled,
+  setCurrentLocation,
+} from './storage/local-storage';
 import { logger } from '~/logger';
 import type { ActitoLocation } from '~/models/actito-location';
 
@@ -46,6 +51,15 @@ export function startLocationUpdates() {
 }
 
 export function stopLocationUpdates() {
+  stopWatchingLocation();
+
+  updateLocation(undefined, undefined)
+    .then(() => logger.debug('Cleared device location.'))
+    .catch((e) => logger.error('Failed to clear device location.', e))
+    .finally(() => logger.info('Location updates disabled.'));
+}
+
+export function stopWatchingLocation() {
   setCurrentLocation(undefined);
 
   if (geolocationWatchId) {
@@ -53,11 +67,6 @@ export function stopLocationUpdates() {
     navigator.geolocation.clearWatch(geolocationWatchId);
     geolocationWatchId = undefined;
   }
-
-  updateLocation(undefined, undefined)
-    .then(() => logger.debug('Cleared device location.'))
-    .catch((e) => logger.error('Failed to clear device location.', e))
-    .finally(() => logger.info('Location updates disabled.'));
 }
 
 export async function clearLocation(): Promise<void> {
@@ -66,9 +75,11 @@ export async function clearLocation(): Promise<void> {
 }
 
 async function processLocationUpdate(position: GeolocationPosition): Promise<void> {
+  if (!isLocationServicesStillEnabled()) return;
+
   const location = createLocation(position);
 
-  if (!shouldUpdateLocation(position)) {
+  if (!hasLocationChanged(position)) {
     logger.debug('Skipping duplicate location update.');
     notifyLocationUpdated(location);
     return;
@@ -81,13 +92,31 @@ async function processLocationUpdate(position: GeolocationPosition): Promise<voi
     logger.warning("Unable to determine the location's country.", e);
   }
 
+  // Determining the country takes a while.
+  if (!isLocationServicesStillEnabled()) return;
+
+  if (isUnlaunching()) {
+    logger.debug('Actito is un-launching. Skipping the location update.');
+    return;
+  }
+
   await updateLocation(position, country);
+
+  // Actito may have un-launched while the location was being sent.
+  if (!isLocationServicesStillEnabled()) return;
 
   setCurrentLocation(location);
   notifyLocationUpdated(location);
 }
 
-function shouldUpdateLocation(position: GeolocationPosition): boolean {
+function isLocationServicesStillEnabled(): boolean {
+  if (getLocationServicesEnabled()) return true;
+
+  logger.debug('Location services were disabled meanwhile. Skipping the location update.');
+  return false;
+}
+
+function hasLocationChanged(position: GeolocationPosition): boolean {
   const currentLocation = getCurrentLocation();
   if (!currentLocation) return true;
 

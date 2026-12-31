@@ -10,14 +10,21 @@ import {
   upgradeToLongLivedCloudDevice,
 } from '@actito/web-cloud-api';
 import { getCloudApiEnvironment } from './cloud-api/environment';
-import { isReady } from './launch-state';
+import { isReady, isUnlaunching } from './launch-state';
 import { logger } from './logger';
-import { getStoredDevice, isLongLivedDevice, setStoredDevice } from './storage/local-storage';
+import type { StoredDevice } from './storage/entities/stored-device';
+import {
+  getStoredApplication,
+  getStoredDevice,
+  isLongLivedDevice,
+  setStoredDevice,
+} from './storage/local-storage';
 import {
   getApplicationVersion,
   getBrowserLanguage,
   getBrowserRegion,
   getTimeZoneOffset,
+  sleep,
 } from './utils';
 import { SDK_VERSION } from './version';
 import { ActitoDeviceUnavailableError } from '~/errors/actito-device-unavailable-error';
@@ -25,6 +32,13 @@ import { ActitoNotReadyError } from '~/errors/actito-not-ready-error';
 import type { CreateDeviceCommandData } from '~/internal/components/device-component';
 
 export async function createDevice(data?: CreateDeviceCommandData) {
+  if (isUnlaunching()) {
+    logger.warning('Cannot create a device while Actito is un-launching.');
+    throw new ActitoNotReadyError();
+  }
+
+  const environment = getCloudApiEnvironment();
+
   const payload: CloudCreateDevicePayload = {
     ...data,
     language: getDeviceLanguage(),
@@ -36,10 +50,15 @@ export async function createDevice(data?: CreateDeviceCommandData) {
     timeZoneOffset: getTimeZoneOffset(),
   };
 
-  const response = await createCloudDevice({
-    environment: getCloudApiEnvironment(),
-    payload,
-  });
+  const response = await createCloudDevice({ environment, payload });
+
+  // Actito may have un-launched while the device was being created.
+  if (isUnlaunching() || !getStoredApplication()) {
+    logger.debug('Actito un-launched while the device was being created. Deleting the device.');
+    await deleteCloudDevice({ environment, deviceId: response.device.deviceID });
+
+    throw new ActitoNotReadyError();
+  }
 
   setStoredDevice({
     id: response.device.deviceID,
@@ -76,15 +95,15 @@ export async function updateDevice() {
     payload,
   });
 
-  setStoredDevice({
-    ...device,
+  updateStoredDevice(device.id, (current) => ({
+    ...current,
     language: payload.language,
     region: payload.region,
     sdkVersion: payload.sdkVersion,
     appVersion: payload.appVersion,
     userAgent: payload.userAgent,
     timeZoneOffset: payload.timeZoneOffset,
-  });
+  }));
 }
 
 export async function upgradeToLongLivedDeviceWhenNeeded() {
@@ -134,6 +153,9 @@ export async function upgradeToLongLivedDeviceWhenNeeded() {
     dnd: currentDevice.dnd,
     userData: currentDevice.userData,
   });
+
+  // Other tabs take a few milliseconds to see the saved device. Wait before releasing the lock.
+  await sleep(100);
 }
 
 export async function registerTestDevice(nonce: string) {
@@ -164,6 +186,22 @@ export function checkPrerequisites() {
     logger.warning('Actito is not ready yet.');
     throw new ActitoNotReadyError();
   }
+}
+
+export function updateStoredDevice(
+  deviceId: string,
+  transform: (device: StoredDevice) => StoredDevice,
+) {
+  const current = getStoredDevice();
+
+  if (isUnlaunching() || current?.id !== deviceId) {
+    logger.debug(
+      `Discarding the local update of device '${deviceId}': it was removed or replaced meanwhile.`,
+    );
+    return;
+  }
+
+  setStoredDevice(transform(current));
 }
 
 export function getDeviceLanguage(): string {

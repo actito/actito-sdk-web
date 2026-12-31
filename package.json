@@ -6,6 +6,7 @@
     "packages": [
       "apps/*",
       "configs/*",
+      "e2e",
       "packages/*"
     ]
   },
@@ -19,7 +20,8 @@
     "lint": "lerna run --scope '@actito/*' --scope actito-web lint",
     "lint:staged": "lerna run --scope '@actito/*' --scope actito-web lint:staged",
     "sample-app": "lerna run --scope sample-next dev",
-    "test": "lerna run --scope '@actito/*' --scope actito-web test"
+    "test": "lerna run --scope '@actito/*' --scope actito-web test",
+    "test:e2e": "yarn workspace e2e test"
   },
   "devDependencies": {
     "husky": "^9.1.7",
